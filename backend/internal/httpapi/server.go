@@ -58,15 +58,16 @@ func (rl *RateLimiters) StartCleanup(ctx context.Context, interval time.Duration
 
 // Dependencies are the collaborators required by NewHandler.
 type Dependencies struct {
-	Config       config.Config
-	Logger       *slog.Logger
-	JWTManager   *auth.JWTManager
-	AuthService  *service.AuthService
-	HealthPinger healthPinger
-	RateLimiters *RateLimiters
+	Config          config.Config
+	Logger          *slog.Logger
+	JWTManager      *auth.JWTManager
+	AuthService     *service.AuthService
+	PurchaseService *service.PurchaseService
+	HealthPinger    healthPinger
+	RateLimiters    *RateLimiters
 }
 
-// NewHandler wires Phase 1 routes and security middleware.
+// NewHandler wires Phase 1+2 routes and security middleware.
 func NewHandler(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil {
@@ -87,6 +88,10 @@ func NewHandler(deps Dependencies) http.Handler {
 		loginEmailLimiter: loginEmailLim,
 		logger:            logger,
 	}
+	bnpl := &bnplHandlers{
+		purchaseService: deps.PurchaseService,
+		logger:          logger,
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", h.handleHealth)
@@ -95,6 +100,12 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/auth/refresh", RateLimitByIPMiddleware(refreshIPLim, deps.Config.TrustedProxyCIDRs)(http.HandlerFunc(h.handleRefresh)))
 	mux.HandleFunc("POST /api/v1/auth/logout", h.handleLogout)
 	mux.Handle("GET /api/v1/auth/me", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(h.handleMe)))
+
+	mux.Handle("GET /api/v1/dashboard", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(bnpl.handleDashboard)))
+	mux.Handle("POST /api/v1/purchases", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(bnpl.handleCreatePurchase)))
+	mux.Handle("GET /api/v1/purchases", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(bnpl.handleListPurchases)))
+	mux.Handle("GET /api/v1/purchases/{id}", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(bnpl.handleGetPurchase)))
+	mux.Handle("POST /api/v1/installments/{id}/pay", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(bnpl.handlePayInstallment)))
 
 	// Outer-to-inner: RequestID -> Recoverer -> AccessLogger -> SecurityHeaders -> HTTPSPolicy -> CORS -> mux
 	var handler http.Handler = mux

@@ -71,15 +71,18 @@ func run() error {
 
 	authStore := postgres.NewAuthStore(db)
 	authService := service.NewAuthService(authStore, hasher, jwtManager, clk, cfg.RefreshTokenTTL, logger)
+	bnplStore := postgres.NewBNPLStore(db)
+	purchaseService := service.NewPurchaseService(bnplStore, clk, cfg.AppLocation, logger)
 	limiters := httpapi.NewDefaultRateLimiters(rootCtx, cfg.RateLimitMaxEntries, clk)
 
 	handler := httpapi.NewHandler(httpapi.Dependencies{
-		Config:       cfg,
-		Logger:       logger,
-		JWTManager:   jwtManager,
-		AuthService:  authService,
-		HealthPinger: authStore,
-		RateLimiters: limiters,
+		Config:          cfg,
+		Logger:          logger,
+		JWTManager:      jwtManager,
+		AuthService:     authService,
+		PurchaseService: purchaseService,
+		HealthPinger:    authStore,
+		RateLimiters:    limiters,
 	})
 	srv := httpapi.NewHTTPServer(cfg, handler)
 
