@@ -213,17 +213,38 @@ func setupHTTPIntegrationEnv(t *testing.T) *testEnv {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
+	// Serialize migrate/truncate against packages sharing TEST_DATABASE_URL.
+	lockCtx, lockCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer lockCancel()
+	const integrationTestLockKey int64 = 0x53504C54 // must match postgres testdb lock key
+	lockConn, err := db.Conn(lockCtx)
+	if err != nil {
+		t.Fatalf("open lock connection: %v", err)
+	}
+	if _, err := lockConn.ExecContext(lockCtx, `SELECT pg_advisory_lock($1)`, integrationTestLockKey); err != nil {
+		_ = lockConn.Close()
+		t.Fatalf("acquire integration test advisory lock: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = lockConn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, integrationTestLockKey)
+		_ = lockConn.Close()
+	})
+
 	if _, err := postgres.MigrateUp(ctx, db); err != nil {
 		t.Fatalf("migrate test db: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE refresh_tokens, auth_sessions, users CASCADE`); err != nil {
-		t.Fatalf("truncate auth tables: %v", err)
+	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE installments, purchases, refresh_tokens, auth_sessions, users CASCADE`); err != nil {
+		t.Fatalf("truncate test tables: %v", err)
 	}
 
 	clk := clock.NewFakeClock(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC))
 	keys := map[string][]byte{
 		"k1": []byte("0123456789abcdef0123456789abcdef"),
 		"k2": []byte("fedcba9876543210fedcba9876543210"),
+	}
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatalf("LoadLocation America/Chicago: %v", err)
 	}
 	cfg := config.Config{
 		AppEnv:              config.EnvLocal,
@@ -234,6 +255,8 @@ func setupHTTPIntegrationEnv(t *testing.T) *testEnv {
 		JWTAudience:         "splitpay-mobile",
 		JWTAccessTTL:        15 * time.Minute,
 		RefreshTokenTTL:     336 * time.Hour,
+		AppTimezone:         "America/Chicago",
+		AppLocation:         chicago,
 		RateLimitMaxEntries: 1000,
 	}
 
@@ -251,6 +274,8 @@ func setupHTTPIntegrationEnv(t *testing.T) *testEnv {
 
 	store := postgres.NewAuthStore(db)
 	svc := service.NewAuthService(store, hasher, jwtMgr, clk, cfg.RefreshTokenTTL, logger)
+	bnplStore := postgres.NewBNPLStore(db)
+	purchaseSvc := service.NewPurchaseService(bnplStore, clk, cfg.AppLocation, logger)
 
 	// Generous rate limiters so functional & concurrency tests exercise endpoints without tripping burst limits.
 	limiters := &httpapi.RateLimiters{
@@ -261,12 +286,13 @@ func setupHTTPIntegrationEnv(t *testing.T) *testEnv {
 	}
 
 	handler := httpapi.NewHandler(httpapi.Dependencies{
-		Config:       cfg,
-		Logger:       logger,
-		JWTManager:   jwtMgr,
-		AuthService:  svc,
-		HealthPinger: store,
-		RateLimiters: limiters,
+		Config:          cfg,
+		Logger:          logger,
+		JWTManager:      jwtMgr,
+		AuthService:     svc,
+		PurchaseService: purchaseSvc,
+		HealthPinger:    store,
+		RateLimiters:    limiters,
 	})
 
 	return &testEnv{

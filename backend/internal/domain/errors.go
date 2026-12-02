@@ -18,4 +18,8 @@ var (
 	ErrUnauthorized = errors.New("unauthorized")
 	// ErrNotFound is returned when a requested entity does not exist.
 	ErrNotFound = errors.New("not found")
+	// ErrIdempotencyConflict is returned when an Idempotency-Key is reused with a different payload.
+	ErrIdempotencyConflict = errors.New("idempotency conflict")
+	// ErrAlreadyPaid is returned when a pending-to-paid transition is attempted on a paid installment.
+	ErrAlreadyPaid = errors.New("already paid")
 )

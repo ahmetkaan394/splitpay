@@ -60,6 +60,29 @@ func TestValidateTestDatabaseURL(t *testing.T) {
 	}
 }
 
+// integrationTestLockKey serializes migrate/truncate across packages that share TEST_DATABASE_URL.
+const integrationTestLockKey int64 = 0x53504C54 // 'SPLT'
+
+func acquireIntegrationTestLock(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	// Hold lock on a dedicated connection so pool reuse cannot unlock/steal it.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("open lock connection: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, integrationTestLockKey); err != nil {
+		_ = conn.Close()
+		t.Fatalf("acquire integration test advisory lock: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, integrationTestLockKey)
+		_ = conn.Close()
+	})
+}
+
 func openIntegrationTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	if testing.Short() {
@@ -81,19 +104,26 @@ func openIntegrationTestDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
+	acquireIntegrationTestLock(t, db)
+
 	if _, err := MigrateUp(ctx, db); err != nil {
 		t.Fatalf("apply migrations on test database: %v", err)
 	}
 
-	resetAuthTables(t, db)
+	resetTestTables(t, db)
 	return db
 }
 
-func resetAuthTables(t *testing.T, db *sql.DB) {
+func resetTestTables(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE refresh_tokens, auth_sessions, users CASCADE`); err != nil {
-		t.Fatalf("truncate auth tables: %v", err)
+	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE installments, purchases, refresh_tokens, auth_sessions, users CASCADE`); err != nil {
+		t.Fatalf("truncate test tables: %v", err)
 	}
+}
+
+// resetAuthTables is retained for older call sites; it resets all Phase 1+2 tables.
+func resetAuthTables(t *testing.T, db *sql.DB) {
+	resetTestTables(t, db)
 }
