@@ -19,11 +19,10 @@ type bucketEntry struct {
 
 // BoundedLimiter is a per-process, memory-bounded token-bucket rate limiter.
 //
-// When the entry map reaches maxEntries, the least-recently-seen key is evicted
-// in O(1) time. A shutdown-aware cleanup goroutine also removes stale entries.
+// When the map reaches maxEntries, the least-recently-seen key is evicted in
+// O(1). A cleanup goroutine tied to shutdown also removes stale entries.
 //
-// Limitation: this limiter is in-memory per Go process and is not shared across
-// multiple replicas or persisted across restarts.
+// Limitation: in-memory only; not shared across replicas and resets on restart.
 type BoundedLimiter struct {
 	mu         sync.Mutex
 	rateLimit  rate.Limit
@@ -33,10 +32,10 @@ type BoundedLimiter struct {
 	clk        clock.Clock
 
 	entries map[string]*list.Element
-	order   *list.List // front = most recently seen, back = least recently seen
+	order   *list.List // front = most recently seen; back = least recently seen
 }
 
-// NewBoundedLimiter creates a BoundedLimiter with hard memory cap maxEntries.
+// NewBoundedLimiter returns a limiter capped at maxEntries.
 func NewBoundedLimiter(r rate.Limit, burst int, maxEntries int, entryTTL time.Duration, clk clock.Clock) *BoundedLimiter {
 	if maxEntries < 1 {
 		maxEntries = 1
@@ -61,8 +60,8 @@ func NewBoundedLimiter(r rate.Limit, burst int, maxEntries int, entryTTL time.Du
 	}
 }
 
-// Allow reports whether key may proceed right now. When denied, retryAfter is
-// the minimum wait duration before the next token becomes available.
+// Allow reports whether key may proceed. On denial, retryAfter is the wait
+// until the next token is available.
 func (l *BoundedLimiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 	now := l.clk.Now()
 
@@ -83,7 +82,7 @@ func (l *BoundedLimiter) Allow(key string) (allowed bool, retryAfter time.Durati
 			limiter:  rate.NewLimiter(l.rateLimit, l.burst),
 			lastSeen: now,
 		}
-		// Seed limiter internal clock at now using AllowN(now, 0).
+		// Align the limiter's internal clock with FakeClock/RealClock.
 		entry.limiter.AllowN(now, 0)
 		elem := l.order.PushFront(entry)
 		l.entries[key] = elem
@@ -97,7 +96,7 @@ func (l *BoundedLimiter) Allow(key string) (allowed bool, retryAfter time.Durati
 	if delay == 0 {
 		return true, 0
 	}
-	// Cancel reservation so rejected requests do not consume future capacity.
+	// Cancel so a denied request does not consume future capacity.
 	res.CancelAt(now)
 	if delay < time.Second {
 		delay = time.Second
@@ -105,14 +104,14 @@ func (l *BoundedLimiter) Allow(key string) (allowed bool, retryAfter time.Durati
 	return false, delay
 }
 
-// Len returns the current number of tracked keys (primarily for tests/metrics).
+// Len returns the number of tracked keys.
 func (l *BoundedLimiter) Len() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.entries)
 }
 
-// Sweep removes entries older than entryTTL relative to clk.Now().
+// Sweep removes entries older than entryTTL.
 func (l *BoundedLimiter) Sweep() int {
 	cutoff := l.clk.Now().Add(-l.entryTTL)
 
@@ -136,8 +135,7 @@ func (l *BoundedLimiter) Sweep() int {
 	return removed
 }
 
-// StartCleanup launches a background goroutine that sweeps stale entries every
-// interval until ctx is canceled.
+// StartCleanup sweeps stale entries every interval until ctx is canceled.
 func (l *BoundedLimiter) StartCleanup(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Minute

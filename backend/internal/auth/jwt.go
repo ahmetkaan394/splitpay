@@ -12,13 +12,13 @@ import (
 	"splitpay/backend/internal/config"
 )
 
-// AccessClaims defines the mandatory JWT payload for SplitPay access tokens.
+// AccessClaims is the JWT payload for SplitPay access tokens.
 type AccessClaims struct {
 	SessionID string `json:"sid"`
 	jwt.RegisteredClaims
 }
 
-// VerifiedAccessToken holds strictly validated claims extracted from an access JWT.
+// VerifiedAccessToken holds validated claims from an access JWT.
 type VerifiedAccessToken struct {
 	UserID    uuid.UUID
 	SessionID uuid.UUID
@@ -28,7 +28,7 @@ type VerifiedAccessToken struct {
 	ExpiresAt time.Time
 }
 
-// JWTManager issues and verifies HS256 session-bound access tokens with kid key rotation.
+// JWTManager issues and verifies HS256 session-bound access tokens with kid rotation.
 type JWTManager struct {
 	keys      map[string][]byte
 	activeKID string
@@ -38,7 +38,7 @@ type JWTManager struct {
 	clk       clock.Clock
 }
 
-// NewJWTManager validates the signing key ring and creates a JWTManager.
+// NewJWTManager validates the signing key ring and returns a JWTManager.
 func NewJWTManager(keys map[string][]byte, activeKID, issuer, audience string, accessTTL time.Duration, clk clock.Clock) (*JWTManager, error) {
 	if len(keys) == 0 {
 		return nil, errors.New("at least one JWT signing key is required")
@@ -82,7 +82,7 @@ func NewJWTManager(keys map[string][]byte, activeKID, issuer, audience string, a
 	}, nil
 }
 
-// IssueAccessToken signs a new short-lived HS256 JWT bound to userID and sessionID.
+// IssueAccessToken signs a short-lived HS256 JWT bound to userID and sessionID.
 func (m *JWTManager) IssueAccessToken(userID, sessionID uuid.UUID) (string, int64, error) {
 	if userID == uuid.Nil || sessionID == uuid.Nil {
 		return "", 0, errors.New("userID and sessionID must be non-nil UUIDs")

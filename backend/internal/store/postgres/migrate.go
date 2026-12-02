@@ -18,7 +18,7 @@ func newMigrator(db *sql.DB) (*goose.Provider, error) {
 	return provider, nil
 }
 
-// MigrateUp applies all pending SQL migrations against db.
+// MigrateUp applies all pending SQL migrations.
 func MigrateUp(ctx context.Context, db *sql.DB) ([]*goose.MigrationResult, error) {
 	provider, err := newMigrator(db)
 	if err != nil {
@@ -31,7 +31,7 @@ func MigrateUp(ctx context.Context, db *sql.DB) ([]*goose.MigrationResult, error
 	return results, nil
 }
 
-// MigrateDown rolls back the most recently applied SQL migration.
+// MigrateDown rolls back the most recently applied migration.
 func MigrateDown(ctx context.Context, db *sql.DB) (*goose.MigrationResult, error) {
 	provider, err := newMigrator(db)
 	if err != nil {
@@ -44,7 +44,7 @@ func MigrateDown(ctx context.Context, db *sql.DB) (*goose.MigrationResult, error
 	return res, nil
 }
 
-// MigrateStatus reports the applied/pending state of all SQL migrations.
+// MigrateStatus reports applied and pending migrations.
 func MigrateStatus(ctx context.Context, db *sql.DB) ([]*goose.MigrationStatus, error) {
 	provider, err := newMigrator(db)
 	if err != nil {

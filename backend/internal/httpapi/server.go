@@ -24,7 +24,7 @@ const (
 	DefaultMaxHeaderBytes    = 1 << 20 // 1 MiB
 )
 
-// RateLimiters holds the bounded rate limiters protecting auth endpoints.
+// RateLimiters holds the bounded limiters for auth endpoints.
 type RateLimiters struct {
 	RegisterIP *ratelimit.BoundedLimiter
 	LoginIP    *ratelimit.BoundedLimiter
@@ -32,8 +32,7 @@ type RateLimiters struct {
 	RefreshIP  *ratelimit.BoundedLimiter
 }
 
-// NewDefaultRateLimiters constructs production-oriented bounded limiters and
-// starts their shutdown-aware stale-entry cleanup goroutines.
+// NewDefaultRateLimiters builds auth rate limiters and starts their cleanup goroutines.
 func NewDefaultRateLimiters(ctx context.Context, maxEntries int, clk clock.Clock) *RateLimiters {
 	limiters := &RateLimiters{
 		RegisterIP: ratelimit.NewBoundedLimiter(rate.Every(12*time.Second), 10, maxEntries, 15*time.Minute, clk),
@@ -45,7 +44,7 @@ func NewDefaultRateLimiters(ctx context.Context, maxEntries int, clk clock.Clock
 	return limiters
 }
 
-// StartCleanup starts background stale-entry sweep goroutines tied to ctx.
+// StartCleanup starts stale-entry sweep goroutines canceled by ctx.
 func (rl *RateLimiters) StartCleanup(ctx context.Context, interval time.Duration) {
 	if rl == nil {
 		return
@@ -57,7 +56,7 @@ func (rl *RateLimiters) StartCleanup(ctx context.Context, interval time.Duration
 	}
 }
 
-// Dependencies collects the collaborators needed to construct the HTTP handler.
+// Dependencies are the collaborators required by NewHandler.
 type Dependencies struct {
 	Config       config.Config
 	Logger       *slog.Logger
@@ -67,7 +66,7 @@ type Dependencies struct {
 	RateLimiters *RateLimiters
 }
 
-// NewHandler wires all Phase 1 routes and security middleware.
+// NewHandler wires Phase 1 routes and security middleware.
 func NewHandler(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil {
@@ -97,8 +96,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/logout", h.handleLogout)
 	mux.Handle("GET /api/v1/auth/me", RequireAuth(deps.JWTManager, deps.AuthService)(http.HandlerFunc(h.handleMe)))
 
-	// Outer-to-inner middleware order:
-	// RequestID -> Recoverer -> AccessLogger -> SecurityHeaders -> HTTPSPolicy -> CORS -> mux
+	// Outer-to-inner: RequestID -> Recoverer -> AccessLogger -> SecurityHeaders -> HTTPSPolicy -> CORS -> mux
 	var handler http.Handler = mux
 	handler = CORSMiddleware(deps.Config.CORSAllowedOrigins)(handler)
 	handler = HTTPSPolicyMiddleware(deps.Config.AppEnv, deps.Config.TrustedProxyCIDRs)(handler)
@@ -109,7 +107,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	return handler
 }
 
-// NewHTTPServer constructs an http.Server with explicit production timeouts.
+// NewHTTPServer returns an http.Server with explicit timeouts.
 func NewHTTPServer(cfg config.Config, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

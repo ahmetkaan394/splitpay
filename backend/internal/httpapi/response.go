@@ -53,7 +53,7 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		return errInvalidJSON
 	}
 
-	// Reject trailing tokens after the first JSON value.
+	// Reject trailing JSON after the first value.
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return errInvalidJSON

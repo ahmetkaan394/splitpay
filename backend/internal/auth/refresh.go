@@ -10,8 +10,8 @@ import (
 
 const RefreshTokenEntropyBytes = 32
 
-// GenerateRefreshToken creates a cryptographically random 256-bit opaque refresh
-// token (base64url without padding) and its 64-character lowercase hex SHA-256 digest.
+// GenerateRefreshToken returns a 256-bit opaque refresh token (unpadded base64url)
+// and its 64-character lowercase hex SHA-256 digest.
 func GenerateRefreshToken() (rawToken string, tokenHash string, err error) {
 	buf := make([]byte, RefreshTokenEntropyBytes)
 	if _, err := rand.Read(buf); err != nil {
@@ -21,7 +21,7 @@ func GenerateRefreshToken() (rawToken string, tokenHash string, err error) {
 	return raw, HashRefreshToken(raw), nil
 }
 
-// HashRefreshToken returns the 64-character lowercase hex SHA-256 digest of rawToken.
+// HashRefreshToken returns the lowercase hex SHA-256 digest of rawToken.
 func HashRefreshToken(rawToken string) string {
 	sum := sha256.Sum256([]byte(rawToken))
 	return hex.EncodeToString(sum[:])

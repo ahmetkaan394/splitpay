@@ -11,7 +11,7 @@ const (
 	RevokedReasonRefreshTokenReuse = "refresh_token_reuse"
 )
 
-// AuthSession represents a revocable server-side authentication session family.
+// AuthSession is a revocable server-side authentication session family.
 type AuthSession struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
@@ -22,7 +22,7 @@ type AuthSession struct {
 	RevokedReason *string
 }
 
-// RefreshToken represents a persisted SHA-256-hashed opaque refresh token.
+// RefreshToken is a persisted SHA-256-hashed opaque refresh token.
 type RefreshToken struct {
 	ID           uuid.UUID
 	SessionID    uuid.UUID
@@ -34,7 +34,7 @@ type RefreshToken struct {
 	RevokedAt    *time.Time
 }
 
-// TokenPair is returned to clients on registration, login, and refresh.
+// TokenPair is returned on registration, login, and refresh.
 type TokenPair struct {
 	AccessToken  string
 	TokenType    string
@@ -42,13 +42,13 @@ type TokenPair struct {
 	RefreshToken string
 }
 
-// AuthResult combines the authenticated user with newly issued tokens.
+// AuthResult is an authenticated user plus issued tokens.
 type AuthResult struct {
 	User   User
 	Tokens TokenPair
 }
 
-// SessionPrincipal identifies the verified caller bound to an active session.
+// SessionPrincipal is the verified caller bound to an active session.
 type SessionPrincipal struct {
 	UserID    uuid.UUID
 	SessionID uuid.UUID

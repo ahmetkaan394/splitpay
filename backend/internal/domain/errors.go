@@ -3,19 +3,19 @@ package domain
 import "errors"
 
 var (
-	// ErrInvalidInput indicates a client validation error.
+	// ErrInvalidInput is returned for client validation failures.
 	ErrInvalidInput = errors.New("invalid input")
-	// ErrEmailAlreadyExists indicates a unique email constraint conflict.
+	// ErrEmailAlreadyExists is returned on unique email conflicts.
 	ErrEmailAlreadyExists = errors.New("email already exists")
-	// ErrInvalidCredentials indicates an email/password mismatch or unknown account.
+	// ErrInvalidCredentials is returned for unknown accounts and wrong passwords.
 	ErrInvalidCredentials = errors.New("invalid credentials")
-	// ErrInvalidRefreshToken indicates a missing, expired, malformed, or revoked refresh token.
+	// ErrInvalidRefreshToken is returned for missing, expired, malformed, or revoked refresh tokens.
 	ErrInvalidRefreshToken = errors.New("invalid refresh token")
-	// ErrRefreshTokenReused indicates an already-used or revoked refresh token was replayed
-	// and the parent session family was revoked.
+	// ErrRefreshTokenReused indicates a used/revoked refresh token was presented and
+	// the parent session family has been revoked.
 	ErrRefreshTokenReused = errors.New("refresh token reused")
-	// ErrUnauthorized indicates missing, invalid, expired, or revoked authentication.
+	// ErrUnauthorized is returned for missing, invalid, expired, or revoked auth.
 	ErrUnauthorized = errors.New("unauthorized")
-	// ErrNotFound indicates a requested entity does not exist.
+	// ErrNotFound is returned when a requested entity does not exist.
 	ErrNotFound = errors.New("not found")
 )

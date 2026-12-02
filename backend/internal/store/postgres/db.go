@@ -17,8 +17,7 @@ const (
 	defaultPingTimeout     = 5 * time.Second
 )
 
-// Open creates a configured PostgreSQL connection pool using pgx/v5/stdlib
-// and verifies connectivity with a bounded ping.
+// Open returns a pgx/stdlib pool and verifies connectivity with a bounded ping.
 func Open(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {

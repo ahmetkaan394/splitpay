@@ -15,30 +15,30 @@ import (
 
 const pgUniqueViolationCode = "23505"
 
-// RotateResult carries the user and session identifiers associated with a
-// refresh-token rotation or replay-revocation event.
+// RotateResult identifies the user/session involved in a refresh rotation or
+// replay-revocation event.
 type RotateResult struct {
 	UserID    uuid.UUID
 	SessionID uuid.UUID
 }
 
-// AuthStore manages users, auth_sessions, and refresh_tokens in PostgreSQL.
+// AuthStore persists users, auth_sessions, and refresh_tokens.
 type AuthStore struct {
 	db *sql.DB
 }
 
-// NewAuthStore constructs an AuthStore backed by db.
+// NewAuthStore returns an AuthStore using db.
 func NewAuthStore(db *sql.DB) *AuthStore {
 	return &AuthStore{db: db}
 }
 
-// Ping verifies database connectivity for health checks.
+// Ping reports whether the database is reachable.
 func (s *AuthStore) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// CreateUserWithSession atomically creates a user, parent auth_sessions row,
-// and initial SHA-256-hashed refresh_tokens row inside a single transaction.
+// CreateUserWithSession creates a user, session, and initial hashed refresh
+// token in a single transaction.
 func (s *AuthStore) CreateUserWithSession(
 	ctx context.Context,
 	email string,
@@ -98,8 +98,8 @@ func (s *AuthStore) CreateUserWithSession(
 	return user, sessionID, nil
 }
 
-// CreateSessionWithRefreshToken atomically creates a new auth_sessions row and
-// its initial refresh_tokens row for an authenticated login.
+// CreateSessionWithRefreshToken creates a session and initial hashed refresh
+// token for an authenticated login in a single transaction.
 func (s *AuthStore) CreateSessionWithRefreshToken(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -143,7 +143,7 @@ func (s *AuthStore) CreateSessionWithRefreshToken(
 	return sessionID, nil
 }
 
-// FindUserByEmail looks up a user by normalized email address.
+// FindUserByEmail returns the user with the given normalized email.
 func (s *AuthStore) FindUserByEmail(ctx context.Context, normalizedEmail string) (domain.User, error) {
 	var user domain.User
 	err := s.db.QueryRowContext(
@@ -162,7 +162,7 @@ func (s *AuthStore) FindUserByEmail(ctx context.Context, normalizedEmail string)
 	return user, nil
 }
 
-// FindUserByID looks up a user by UUID primary key.
+// FindUserByID returns the user with the given ID.
 func (s *AuthStore) FindUserByID(ctx context.Context, userID uuid.UUID) (domain.User, error) {
 	var user domain.User
 	err := s.db.QueryRowContext(
@@ -181,8 +181,8 @@ func (s *AuthStore) FindUserByID(ctx context.Context, userID uuid.UUID) (domain.
 	return user, nil
 }
 
-// GetActiveSession verifies that sessionID belongs to userID, has not been
-// revoked, and has not expired at now.
+// GetActiveSession returns the session when it belongs to userID, is unrevoked,
+// and has not expired at now.
 func (s *AuthStore) GetActiveSession(ctx context.Context, sessionID, userID uuid.UUID, now time.Time) (domain.AuthSession, error) {
 	var sess domain.AuthSession
 	err := s.db.QueryRowContext(
@@ -204,17 +204,14 @@ func (s *AuthStore) GetActiveSession(ctx context.Context, sessionID, userID uuid
 	return sess, nil
 }
 
-// RotateRefreshToken atomically rotates presentedTokenHash to newTokenHash
-// inside a single PostgreSQL transaction.
+// RotateRefreshToken rotates presentedTokenHash to newTokenHash in one transaction.
 //
-// Lock ordering: always lock the parent auth_sessions row BEFORE locking or
-// mutating refresh_tokens rows so concurrent refreshes, replays, and logouts
-// serialize on the session row without deadlocking.
+// Lock ordering: lock parent auth_sessions before refresh_tokens so concurrent
+// refresh, replay, and logout serialize without deadlocks.
 //
-// Security policy (no blind replay grace period): if the presented token has
-// already been used or revoked (including after a lost HTTP response where the
-// client retries the old token), the entire auth_sessions family and all of its
-// refresh tokens are revoked and COMMITTED before returning ErrRefreshTokenReused.
+// On reuse/revocation (including lost-response retries of a used token), the
+// session family is revoked and COMMITTED before returning ErrRefreshTokenReused.
+// There is no blind replay grace period.
 func (s *AuthStore) RotateRefreshToken(
 	ctx context.Context,
 	presentedTokenHash string,
@@ -228,7 +225,6 @@ func (s *AuthStore) RotateRefreshToken(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Step 1: Identify the immutable session_id for the presented token.
 	var sessionID uuid.UUID
 	err = tx.QueryRowContext(
 		ctx,
@@ -242,8 +238,7 @@ func (s *AuthStore) RotateRefreshToken(
 		return RotateResult{}, fmt.Errorf("lookup refresh token session: %w", err)
 	}
 
-	// Step 2: Acquire row lock on parent auth_sessions first to serialize all
-	// concurrent operations on this session family.
+	// Lock parent auth_sessions first so concurrent refresh/logout serialize without deadlocks.
 	var (
 		userID           uuid.UUID
 		sessionExpiresAt time.Time
@@ -264,7 +259,6 @@ func (s *AuthStore) RotateRefreshToken(
 		return RotateResult{}, fmt.Errorf("lock auth_session: %w", err)
 	}
 
-	// Step 3: Lock the presented refresh_tokens row and inspect current state.
 	var (
 		tokenID        uuid.UUID
 		tokenExpiresAt time.Time
@@ -288,7 +282,7 @@ func (s *AuthStore) RotateRefreshToken(
 
 	result := RotateResult{UserID: userID, SessionID: sessionID}
 
-	// Step 4: Replay or revoked-token detection -> revoke entire family and COMMIT.
+	// Replay/revoked token: revoke the session family and COMMIT before returning.
 	if usedAt.Valid || tokenRevokedAt.Valid || sessionRevokedAt.Valid {
 		if _, err := tx.ExecContext(
 			ctx,
@@ -318,7 +312,6 @@ func (s *AuthStore) RotateRefreshToken(
 		return result, domain.ErrRefreshTokenReused
 	}
 
-	// Step 5: Check token and session expiration.
 	if !tokenExpiresAt.After(now) || !sessionExpiresAt.After(now) {
 		return RotateResult{}, domain.ErrInvalidRefreshToken
 	}
@@ -329,7 +322,6 @@ func (s *AuthStore) RotateRefreshToken(
 		effectiveExpiresAt = sessionExpiresAt
 	}
 
-	// Step 6: Insert replacement refresh token and mark previous token as used.
 	var newTokenID uuid.UUID
 	err = tx.QueryRowContext(
 		ctx,
@@ -360,10 +352,9 @@ func (s *AuthStore) RotateRefreshToken(
 	return result, nil
 }
 
-// RevokeSessionByTokenHash atomically revokes the session family associated
-// with tokenHash and all its refresh tokens, immediately invalidating any
-// access JWTs bound to that session ID. Missing or already-revoked tokens
-// succeed idempotently.
+// RevokeSessionByTokenHash revokes the session family for tokenHash and all of
+// its refresh tokens, immediately invalidating access JWTs for that sid.
+// Missing or already-revoked tokens succeed idempotently.
 func (s *AuthStore) RevokeSessionByTokenHash(ctx context.Context, tokenHash string, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

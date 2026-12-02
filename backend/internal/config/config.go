@@ -23,7 +23,7 @@ const (
 	MaxAccessTTL       = 1 * time.Hour
 )
 
-// Config holds all validated runtime settings for the SplitPay API server.
+// Config is the validated runtime configuration for the API server.
 type Config struct {
 	AppEnv              string
 	Port                int
@@ -42,17 +42,17 @@ type Config struct {
 	RateLimitMaxEntries int
 }
 
-// IsLocal reports whether the server is running in the local development environment.
+// IsLocal reports whether APP_ENV is local.
 func (c Config) IsLocal() bool {
 	return c.AppEnv == EnvLocal
 }
 
-// LoadFromEnv loads and validates configuration from process environment variables.
+// LoadFromEnv loads and validates configuration from the process environment.
 func LoadFromEnv() (Config, error) {
 	return Load(os.Getenv)
 }
 
-// Load parses and validates configuration using the supplied getenv lookup function.
+// Load parses and validates configuration via getenv.
 func Load(getenv func(string) string) (Config, error) {
 	var cfg Config
 
@@ -203,8 +203,8 @@ func validatePostgresURL(name, raw string) error {
 	return nil
 }
 
-// parseSigningKeys parses comma-separated "kid:base64_secret" entries without
-// ever echoing secret values in error messages.
+// parseSigningKeys parses comma-separated "kid:base64_secret" entries and never
+// includes secret values in error messages.
 func parseSigningKeys(raw string) (map[string][]byte, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -298,7 +298,7 @@ func parseCORSOrigins(raw, appEnv string) ([]string, error) {
 	return origins, nil
 }
 
-// ParseTrustedProxyCIDRs parses comma-separated IP addresses or CIDRs.
+// ParseTrustedProxyCIDRs parses comma-separated IPs or CIDRs.
 func ParseTrustedProxyCIDRs(raw string) ([]netip.Prefix, error) {
 	return parseTrustedProxyCIDRs(raw)
 }

@@ -26,7 +26,7 @@ const (
 	principalContextKey
 )
 
-// RequestIDFromContext returns the server-generated request ID for the current request.
+// RequestIDFromContext returns the request ID attached by RequestIDMiddleware.
 func RequestIDFromContext(ctx context.Context) string {
 	if v, ok := ctx.Value(requestIDContextKey).(string); ok {
 		return v
@@ -34,19 +34,18 @@ func RequestIDFromContext(ctx context.Context) string {
 	return ""
 }
 
-// PrincipalFromContext returns the verified SessionPrincipal attached by RequireAuth.
+// PrincipalFromContext returns the SessionPrincipal attached by RequireAuth.
 func PrincipalFromContext(ctx context.Context) (domain.SessionPrincipal, bool) {
 	p, ok := ctx.Value(principalContextKey).(domain.SessionPrincipal)
 	return p, ok
 }
 
-// SessionVerifier validates that a session is active in PostgreSQL.
+// SessionVerifier checks that a session remains active in PostgreSQL.
 type SessionVerifier interface {
 	VerifyActiveSession(ctx context.Context, sessionID, userID uuid.UUID) error
 }
 
-// RequestIDMiddleware generates a fresh UUIDv4 request ID per request and sets
-// the X-Request-Id response header.
+// RequestIDMiddleware assigns a UUIDv4 request ID and X-Request-Id header.
 func RequestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqID := uuid.NewString()
@@ -56,8 +55,8 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// RecovererMiddleware catches panics and returns a structured 500 JSON error
-// without leaking stack traces or sensitive payloads to clients.
+// RecovererMiddleware recovers panics and returns a generic 500 JSON error
+// without leaking stack traces or sensitive payloads.
 func RecovererMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +77,7 @@ func RecovererMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// SecurityHeadersMiddleware attaches baseline security headers.
+// SecurityHeadersMiddleware sets baseline security response headers.
 func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -108,7 +107,7 @@ func HTTPSPolicyMiddleware(appEnv string, trustedProxies []netip.Prefix) func(ht
 			isHTTPS := r.TLS != nil
 			if !isHTTPS && isTrustedProxy(r.RemoteAddr, trustedProxies) {
 				proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
-				// Take the right-most value if comma-separated proxies appended headers.
+				// Prefer the right-most value when proxies append to the header.
 				if idx := strings.LastIndex(proto, ","); idx != -1 {
 					proto = strings.TrimSpace(proto[idx+1:])
 				}
@@ -128,8 +127,7 @@ func HTTPSPolicyMiddleware(appEnv string, trustedProxies []netip.Prefix) func(ht
 	}
 }
 
-// CORSMiddleware validates the Origin header against allowedOrigins and handles
-// CORS preflight requests.
+// CORSMiddleware enforces allowedOrigins and handles CORS preflight.
 func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 	allowAll := false
 	allowedSet := make(map[string]struct{}, len(allowedOrigins))
@@ -179,8 +177,8 @@ func (sr *statusRecorder) WriteHeader(code int) {
 	sr.ResponseWriter.WriteHeader(code)
 }
 
-// AccessLoggerMiddleware emits structured logs for every request without ever
-// logging query strings, headers, request bodies, passwords, or tokens.
+// AccessLoggerMiddleware logs method, path, status, latency, request ID, and
+// trusted client IP. It never logs query strings, headers, bodies, or tokens.
 func AccessLoggerMiddleware(logger *slog.Logger, trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,8 +200,7 @@ func AccessLoggerMiddleware(logger *slog.Logger, trustedProxies []netip.Prefix) 
 	}
 }
 
-// RateLimitByIPMiddleware applies a bounded token-bucket rate limiter keyed by
-// the trusted client IP.
+// RateLimitByIPMiddleware rate-limits by trusted client IP.
 func RateLimitByIPMiddleware(limiter *ratelimit.BoundedLimiter, trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -231,9 +228,8 @@ func writeRateLimited(w http.ResponseWriter, r *http.Request, retryAfter time.Du
 	writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many requests; please try again later")
 }
 
-// RequireAuth verifies the Authorization Bearer JWT (HS256, kid, claims) AND
-// checks PostgreSQL auth_sessions to guarantee immediate post-logout and
-// post-replay revocation.
+// RequireAuth verifies the Bearer JWT and confirms the sid is an active
+// auth_sessions row, so logout and replay revocation take effect immediately.
 func RequireAuth(jwtManager *auth.JWTManager, verifier SessionVerifier) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -280,9 +276,8 @@ func extractBearerToken(header string) (string, bool) {
 	return token, true
 }
 
-// ExtractClientIP determines the client IP address. X-Forwarded-For is honored
-// ONLY when r.RemoteAddr belongs to trustedProxies; otherwise r.RemoteAddr is
-// used directly so clients cannot spoof rate-limit buckets.
+// ExtractClientIP returns the client IP. X-Forwarded-For is used only when
+// RemoteAddr is in trustedProxies, so untrusted peers cannot spoof rate-limit keys.
 func ExtractClientIP(r *http.Request, trustedProxies []netip.Prefix) string {
 	remoteIP, ok := parseRemoteAddrIP(r.RemoteAddr)
 	if !ok {
@@ -298,8 +293,7 @@ func ExtractClientIP(r *http.Request, trustedProxies []netip.Prefix) string {
 	}
 
 	parts := strings.Split(xff, ",")
-	// Walk right-to-left skipping trusted proxy hops to find the closest
-	// untrusted client IP appended by our trusted edge proxy.
+	// Walk right-to-left, skipping trusted hops, for the nearest client IP.
 	for i := len(parts) - 1; i >= 0; i-- {
 		candidate := strings.TrimSpace(parts[i])
 		addr, err := netip.ParseAddr(candidate)

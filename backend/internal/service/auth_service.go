@@ -16,7 +16,7 @@ import (
 	"splitpay/backend/internal/store/postgres"
 )
 
-// AuthRepository defines the persistence operations required by AuthService.
+// AuthRepository is the persistence surface used by AuthService.
 type AuthRepository interface {
 	CreateUserWithSession(
 		ctx context.Context,
@@ -48,8 +48,7 @@ type AuthRepository interface {
 	RevokeSessionByTokenHash(ctx context.Context, tokenHash string, now time.Time) error
 }
 
-// AuthService coordinates account registration, login, session-bound JWT
-// issuance, refresh-token rotation with replay revocation, and logout.
+// AuthService implements registration, login, refresh rotation, and logout.
 type AuthService struct {
 	repo       AuthRepository
 	hasher     *auth.PasswordHasher
@@ -59,7 +58,7 @@ type AuthService struct {
 	logger     *slog.Logger
 }
 
-// NewAuthService constructs an AuthService.
+// NewAuthService returns an AuthService.
 func NewAuthService(
 	repo AuthRepository,
 	hasher *auth.PasswordHasher,
@@ -84,8 +83,7 @@ func NewAuthService(
 	}
 }
 
-// Register creates a new user account with a normalized unique email, Argon2id
-// password hash, and an active session + token pair.
+// Register creates a user with a hashed password and issues an initial session.
 func (s *AuthService) Register(ctx context.Context, rawEmail, password, userAgent string) (domain.AuthResult, error) {
 	email := domain.NormalizeEmail(rawEmail)
 	if err := domain.ValidateEmail(email); err != nil {
@@ -137,9 +135,10 @@ func (s *AuthService) Register(ctx context.Context, rawEmail, password, userAgen
 	}, nil
 }
 
-// Login authenticates an email/password pair and issues a new session + tokens.
-// Unknown emails run a dummy Argon2id check and return the exact same
-// ErrInvalidCredentials error as wrong passwords to deter account enumeration.
+// Login authenticates credentials and issues a new session.
+//
+// Unknown emails run a dummy Argon2id verification and return the same
+// ErrInvalidCredentials as a wrong password to deter account enumeration.
 func (s *AuthService) Login(ctx context.Context, rawEmail, password, userAgent string) (domain.AuthResult, error) {
 	email := domain.NormalizeEmail(rawEmail)
 	if email == "" || password == "" || len(email) > domain.MaxEmailLength || len(password) > domain.MaxPasswordBytes {
@@ -196,13 +195,10 @@ func (s *AuthService) Login(ctx context.Context, rawEmail, password, userAgent s
 	}, nil
 }
 
-// Refresh atomically rotates an opaque refresh token and mints a fresh
-// session-bound access JWT.
+// Refresh rotates an opaque refresh token and issues a new session-bound access JWT.
 //
-// Lost-response policy: SplitPay does not implement a blind replay grace period.
-// If a client loses the HTTP 200 response from a prior rotation and retries the
-// old token, the database store revokes the entire session family and commits
-// that revocation, forcing the client to clear local credentials and re-login.
+// There is no blind replay grace period: retrying a used token after a lost
+// HTTP response revokes the session family and forces re-login.
 func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string) (domain.TokenPair, error) {
 	token := strings.TrimSpace(rawRefreshToken)
 	if token == "" || len(token) > 256 {
@@ -246,8 +242,8 @@ func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string) (doma
 	}, nil
 }
 
-// Logout idempotently revokes the session family associated with rawRefreshToken,
-// immediately invalidating all access JWTs bound to that session ID.
+// Logout idempotently revokes the session family for rawRefreshToken, which
+// immediately invalidates access JWTs bound to that session.
 func (s *AuthService) Logout(ctx context.Context, rawRefreshToken string) error {
 	token := strings.TrimSpace(rawRefreshToken)
 	if token == "" || len(token) > 256 {
@@ -257,7 +253,7 @@ func (s *AuthService) Logout(ctx context.Context, rawRefreshToken string) error 
 	return s.repo.RevokeSessionByTokenHash(ctx, tokenHash, s.clk.Now().UTC())
 }
 
-// GetMe returns the authenticated user's profile.
+// GetMe returns the user profile for userID.
 func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (domain.User, error) {
 	user, err := s.repo.FindUserByID(ctx, userID)
 	if err != nil {
@@ -269,7 +265,7 @@ func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (domain.User,
 	return user, nil
 }
 
-// VerifyActiveSession checks that sessionID is still active and belongs to userID.
+// VerifyActiveSession reports whether sessionID is active and owned by userID.
 func (s *AuthService) VerifyActiveSession(ctx context.Context, sessionID, userID uuid.UUID) error {
 	_, err := s.repo.GetActiveSession(ctx, sessionID, userID, s.clk.Now().UTC())
 	return err

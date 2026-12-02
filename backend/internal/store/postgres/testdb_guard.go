@@ -7,11 +7,8 @@ import (
 	"strings"
 )
 
-// ValidateTestDatabaseURL enforces strict safety guardrails before integration
-// tests run migrations or destructive table cleanup:
-//   - testURL must be non-empty (never falls back to DATABASE_URL)
-//   - testURL must differ from devURL
-//   - testURL must target a PostgreSQL database whose name ends with "_test"
+// ValidateTestDatabaseURL enforces integration-test DB safety:
+// testURL must be set, distinct from devURL, and name a database ending in "_test".
 func ValidateTestDatabaseURL(testURL, devURL string) error {
 	testURL = strings.TrimSpace(testURL)
 	devURL = strings.TrimSpace(devURL)

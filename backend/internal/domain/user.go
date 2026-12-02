@@ -12,14 +12,14 @@ import (
 )
 
 const (
-	MinEmailLength    = 3
-	MaxEmailLength    = 254
-	MinPasswordRunes  = 12
-	MaxPasswordRunes  = 128
-	MaxPasswordBytes  = 512
+	MinEmailLength   = 3
+	MaxEmailLength   = 254
+	MinPasswordRunes = 12
+	MaxPasswordRunes = 128
+	MaxPasswordBytes = 512
 )
 
-// User represents an authenticated SplitPay account.
+// User is a SplitPay account record.
 type User struct {
 	ID           uuid.UUID
 	Email        string
@@ -28,13 +28,12 @@ type User struct {
 	UpdatedAt    time.Time
 }
 
-// NormalizeEmail trims surrounding whitespace and lowercases an email address.
+// NormalizeEmail trims and lowercases an email address.
 func NormalizeEmail(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
-// ValidateEmail verifies that an already-normalized email address meets format
-// and length constraints.
+// ValidateEmail checks format and length of an already-normalized email.
 func ValidateEmail(email string) error {
 	if len(email) < MinEmailLength || len(email) > MaxEmailLength {
 		return fmt.Errorf("%w: email must be between %d and %d characters", ErrInvalidInput, MinEmailLength, MaxEmailLength)
@@ -65,7 +64,7 @@ func ValidateEmail(email string) error {
 	return nil
 }
 
-// ValidatePassword enforces minimum and maximum password lengths.
+// ValidatePassword checks password length bounds.
 func ValidatePassword(password string) error {
 	if !utf8.ValidString(password) {
 		return fmt.Errorf("%w: password must be valid UTF-8", ErrInvalidInput)

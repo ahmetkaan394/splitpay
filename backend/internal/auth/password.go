@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Argon2Params configures Argon2id password hashing.
+// Argon2Params holds Argon2id password hashing parameters.
 type Argon2Params struct {
 	MemoryKiB uint32
 	Time      uint32
@@ -31,14 +31,14 @@ func DefaultArgon2Params() Argon2Params {
 	}
 }
 
-// PasswordHasher hashes and verifies passwords with Argon2id PHC strings.
+// PasswordHasher hashes and verifies passwords as Argon2id PHC strings.
 type PasswordHasher struct {
 	params    Argon2Params
 	dummyHash string
 }
 
-// NewPasswordHasher creates a PasswordHasher and precomputes a dummy Argon2id
-// hash used to reduce login timing differences when an email does not exist.
+// NewPasswordHasher creates a hasher and precomputes a dummy Argon2id hash used
+// to reduce login timing differences when an email does not exist.
 func NewPasswordHasher(params Argon2Params) (*PasswordHasher, error) {
 	if params.MemoryKiB < 8192 || params.Time < 1 || params.Threads < 1 || params.SaltLen < 16 || params.KeyLen < 16 {
 		return nil, errors.New("argon2 parameters below minimum safety thresholds")
@@ -52,8 +52,7 @@ func NewPasswordHasher(params Argon2Params) (*PasswordHasher, error) {
 	return h, nil
 }
 
-// Hash derives an Argon2id PHC-encoded password hash using a per-password
-// cryptographically random salt.
+// Hash returns an Argon2id PHC string using a per-password random salt.
 func (h *PasswordHasher) Hash(password string) (string, error) {
 	salt := make([]byte, h.params.SaltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -76,9 +75,9 @@ func (h *PasswordHasher) Hash(password string) (string, error) {
 	), nil
 }
 
-// Verify checks password against an Argon2id PHC string using constant-time
-// comparison. Stored parameters are parsed from the PHC string to allow
-// future parameter upgrades without invalidating existing hashes.
+// Verify compares password to an Argon2id PHC string with constant-time
+// comparison. Parameters are read from the stored PHC string so they can be
+// upgraded without invalidating existing hashes.
 func (h *PasswordHasher) Verify(password, encodedHash string) (bool, error) {
 	params, salt, expectedHash, err := decodeArgon2PHC(encodedHash)
 	if err != nil {
@@ -92,8 +91,8 @@ func (h *PasswordHasher) Verify(password, encodedHash string) (bool, error) {
 	return subtle.ConstantTimeCompare(derived, expectedHash) == 1, nil
 }
 
-// VerifyDummy executes an Argon2id verification against the precomputed dummy
-// hash to reduce timing side channels on unknown-email login attempts.
+// VerifyDummy runs Argon2id against the dummy hash to reduce timing side
+// channels on unknown-email login attempts.
 func (h *PasswordHasher) VerifyDummy(password string) {
 	_, _ = h.Verify(password, h.dummyHash)
 }
