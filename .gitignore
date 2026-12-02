@@ -1,0 +1,26 @@
+# Environment & secrets (never commit real secrets)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+mobile/.env
+mobile/.env.*
+!mobile/.env.example
+
+# Go build & test artifacts
+backend/bin/
+backend/server
+backend/migrate
+*.test
+*.out
+coverage.txt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
